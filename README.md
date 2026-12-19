@@ -68,6 +68,7 @@ infra/
   minio/         criação dos buckets
   gateway/       roteamento /api/*
   monitoring/    Prometheus e Grafana
+  k8s/           Kubernetes local: manifests, ArgoCD e KEDA
 legacy/          projeto base original, mantido como referência
 .github/         CI (por serviço, com check consolidado ci-ok) e CD (GHCR)
 ```
