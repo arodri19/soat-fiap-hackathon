@@ -9,7 +9,7 @@ Esta versão reescreve o [projeto base](legacy/) com arquitetura de microsservi�
 | Documento | Conteúdo |
 |---|---|
 | [docs/arquitetura.md](docs/arquitetura.md) | Requisitos × solução, diagramas C4, fluxos (login, upload, falha), mensageria, dados, escalabilidade, segurança, observabilidade, CI/CD |
-| [docs/adr](docs/adr) | Decisões de arquitetura (monorepo, Go × NestJS, banco por serviço, outbox, RabbitMQ, S3, JWT, SQL puro) |
+| [docs/adr](docs/adr) | Decisões de arquitetura (monorepo, Go × NestJS, banco por serviço, outbox, RabbitMQ, S3, JWT, SQL puro, frontend separado) |
 | [contracts](contracts) | Contratos HTTP (OpenAPI) e de mensagens (AsyncAPI) |
 
 ### Entregáveis do hackathon
@@ -19,7 +19,7 @@ Esta versão reescreve o [projeto base](legacy/) com arquitetura de microsservi�
   - [infra/db/init](infra/db/init/01-create-databases.sh): databases e usuários por serviço;
   - migrations [auth](services/auth/migrations/001_init.sql) e [video-api](services/video-api/migrations/001_init.sql), além do [schema consolidado](infra/db/schema.sql);
   - [filas do RabbitMQ](infra/rabbitmq/definitions.json) e [buckets](infra/minio/create-buckets.sh).
-- [x] **Link do GitHub:** este repositório
+- [x] **Links do GitHub:** este repositório e o do [frontend](https://github.com/arodri19/soat-fiap-hackathon-frontend)
 - [ ] **Vídeo de até 10 minutos**
 
 ## Arquitetura
@@ -49,19 +49,18 @@ flowchart LR
 | video-api | [services/video-api](services/video-api) | Node + NestJS | ✅ Implementado |
 | processor-worker | [services/processor](services/processor) | Go + ffmpeg | ✅ Implementado |
 | notification-service | [services/notification](services/notification) | Node + NestJS | ✅ Implementado |
-| frontend | [frontend](frontend) | Vue 3 + Vuetify | ✅ Implementado |
+| frontend | [soat-fiap-hackathon-frontend](https://github.com/arodri19/soat-fiap-hackathon-frontend) (outro repositório) | Vue 3 + Vuetify | ✅ Implementado |
 
 **Decisões principais**
 - **Banco por serviço.** O worker não acessa banco: ele publica eventos de status e a video-api atualiza o próprio banco.
 - **Outbox transacional + filas quorum + ack manual + retry/DLQ.** Nenhum upload aceito fica sem processamento.
 - **JWT RS256.** Os serviços validam o token localmente pela chave pública (JWKS), sem chamar o auth a cada requisição.
-- **Monorepo com serviços independentes.** Cada um tem `package.json`/`go.mod`, Dockerfile e pipeline próprios e nenhum importa código de outro, então podem virar repositórios separados sem retrabalho.
+- **Monorepo no backend, frontend em repositório próprio.** Cada serviço tem `package.json`/`go.mod`, Dockerfile e pipeline próprios e nenhum importa código de outro, então podem virar repositórios separados sem retrabalho.
 
 ## Estrutura
 
 ```
 services/        microsserviços (um projeto independente por pasta)
-frontend/        SPA
 contracts/       OpenAPI (HTTP) e AsyncAPI (mensagens): fonte única dos contratos
 infra/
   db/            criação dos databases por serviço + schema.sql de referência
@@ -79,7 +78,8 @@ Pré-requisitos: Docker com Compose v2 e `make`.
 
 ```bash
 cp .env.example .env    # opcional: os valores padrão já funcionam
-make up                 # gera a chave do JWT, builda os serviços e sobe tudo (buckets, filas e databases incluídos)
+make up                 # gera a chave do JWT, builda os serviços, baixa a imagem do front e sobe tudo
+make update-frontend    # baixa a versão mais recente do frontend
 make ps                 # status
 make scale n=3          # 3 réplicas do worker processando em paralelo
 make e2e                # teste E2E do sistema completo (stack no ar)

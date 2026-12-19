@@ -27,11 +27,11 @@ O [projeto base](../legacy/main.go) era um monólito Go/Gin em um único arquivo
 | Processar mais de um vídeo ao mesmo tempo | Worker em Go com N goroutines por réplica + várias réplicas na mesma fila | [processor](../services/processor), `make scale n=3` |
 | Não perder requisição em picos | Upload persistido antes de responder; **outbox transacional**; filas duráveis; publisher confirms; ack manual; retry + DLQ | [video-api](../services/video-api), `make load` |
 | Protegido por usuário e senha | auth-service: bcrypt, JWT RS256 de 15 min, refresh token rotativo em cookie HttpOnly, limite de tentativas de login | [auth](../services/auth) |
-| Listagem de status dos vídeos do usuário | `GET /api/videos` com filtro, paginação e totais por status; tela atualiza sozinha | [video-api](../services/video-api), [frontend](../frontend) |
+| Listagem de status dos vídeos do usuário | `GET /api/videos` com filtro, paginação e totais por status; tela atualiza sozinha | [video-api](../services/video-api), [frontend](https://github.com/arodri19/soat-fiap-hackathon-frontend) |
 | Notificar o usuário em caso de erro | `video.failed` → notification-service → e-mail (Mailpit local), idempotente | [notification](../services/notification) |
 | Persistir os dados | PostgreSQL (um banco por serviço), MinIO/S3 (arquivos), Redis | §6 |
 | Arquitetura escalável | Serviços sem estado, fila desacoplando ingestão e processamento, réplicas do worker | §7 |
-| Versionado no GitHub | Monorepo, branches `main` ⇒ `homologacao` ⇒ `feat/*` protegidas | §10 |
+| Versionado no GitHub | Este repositório e o do [frontend](https://github.com/arodri19/soat-fiap-hackathon-frontend), com branches `main` ⇒ `homologacao` ⇒ `feat/*` protegidas | §10 |
 | Testes que garantam a qualidade | Unitários, integração com Testcontainers, E2E do sistema, carga (k6) | §10 |
 | CI/CD | GitHub Actions: CI por serviço + E2E do sistema; CD publica imagens no GHCR | §10 |
 
@@ -116,7 +116,7 @@ flowchart LR
 | [video-api](../services/video-api) | Upload em streaming, outbox, listagem de status, download, consumo dos eventos de status | Node 22, NestJS 11 | `video_db`, MinIO | Sem estado, N réplicas |
 | [processor-worker](../services/processor) | Extrai frames com ffmpeg, gera o zip e publica eventos | Go 1.27 | Só MinIO | N réplicas × concorrência |
 | [notification](../services/notification) | E-mail quando o vídeo falha | Node 22, NestJS 11 | Redis (deduplicação) | N réplicas |
-| [frontend](../frontend) | Interface web | Vue 3, Vuetify 3 | — | Arquivos estáticos (nginx) |
+| [frontend](https://github.com/arodri19/soat-fiap-hackathon-frontend) | Interface web | Vue 3, Vuetify 3 | — | Arquivos estáticos (nginx) |
 | gateway | Roteamento e porta única | nginx | — | — |
 
 Todos os serviços de backend seguem **Clean Architecture / Hexagonal**:
@@ -400,8 +400,8 @@ erDiagram
 ```mermaid
 flowchart LR
     PR[Pull request] --> CH[Detecta alterações<br/>por pasta]
-    CH --> S1[auth] & S2[video-api] & S3[processor] & S4[notification] & S5[frontend] & S6[infra e contratos]
-    S1 & S2 & S3 & S4 & S5 & S6 --> E2E["E2E do sistema<br/>(make up · e2e · carga)"]
+    CH --> S1[auth] & S2[video-api] & S3[processor] & S4[notification] & S5[infra e contratos]
+    S1 & S2 & S3 & S4 & S5 --> E2E["E2E do sistema<br/>(make up · e2e · carga)"]
     E2E --> OK{{ci-ok}}
     OK -->|obrigatório para merge| M[homologacao / main]
     M --> CD["CD: imagens no GHCR<br/>:sha · :homolog · :latest"]
@@ -409,6 +409,7 @@ flowchart LR
 
 - **Por serviço:** lint, typecheck, testes unitários e de integração, gate de cobertura, auditoria de dependências e build da imagem. Só roda o que mudou (*path filters*) e usa workflows reutilizáveis.
 - **Infra:** `docker compose config`, `nginx -t`, `promtool`, `shellcheck` e validação dos contratos OpenAPI/AsyncAPI.
+- **Frontend:** tem repositório, CI e CD próprios, com as mesmas regras. O CI dele também sobe esta stack com a imagem do commit, e o compose daqui usa a imagem publicada ([ADR 0009](adr/0009-frontend-em-repositorio-proprio.md)).
 - **Branches:** `main` ⇒ `homologacao` ⇒ `feat/*`. `main` e `homologacao` são protegidas: exigem PR e o check `ci-ok`, e não aceitam push direto nem force push.
 
 ---
@@ -425,6 +426,7 @@ flowchart LR
 | [0006](adr/0006-armazenamento-s3.md) | Arquivos em S3/MinIO com URL pré-assinada |
 | [0007](adr/0007-jwt-rs256-e-refresh-em-cookie.md) | JWT RS256 + refresh token rotativo em cookie HttpOnly |
 | [0008](adr/0008-sql-puro-em-vez-de-orm.md) | `pg` + SQL puro em vez de Prisma |
+| [0009](adr/0009-frontend-em-repositorio-proprio.md) | Frontend em repositório próprio |
 
 ---
 
