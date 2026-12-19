@@ -63,6 +63,12 @@ wait_for() {
   done
 }
 
+# Sincronizada, saudável e já na revisão pedida (o status anterior pode ser de outra)
+root_ready() {
+  app_ready root && [ "$(kubectl -n argocd get application root \
+    -o 'jsonpath={.status.sync.comparedTo.source.targetRevision}')" = "$REVISION" ]
+}
+
 app_ready() {
   [ "$(kubectl -n argocd get application "$1" \
     -o 'jsonpath={.status.sync.status}/{.status.health.status}/{.status.operationState.phase}')" \
@@ -93,8 +99,9 @@ up() {
   sed "s|targetRevision: main|targetRevision: $REVISION|" "$ROOT/infra/k8s/root.yaml" | kubectl apply -f -
   echo "Esperando o ArgoCD sincronizar tudo. A primeira vez baixa as imagens e leva alguns minutos."
   local app
+  wait_for 900 "aplicação root na revisão $REVISION" root_ready
   for app in keda image-updater fiapx; do
-    wait_for 900 "aplicação $app" app_ready "$app"
+    wait_for 300 "aplicação $app" app_ready "$app"
     echo "  $app: pronta"
   done
 
@@ -109,6 +116,9 @@ password() {
 
 status() {
   kubectl -n argocd get applications
+  # Mostra o motivo quando o ArgoCD não consegue ler ou aplicar os manifests
+  kubectl -n argocd get applications \
+    -o 'jsonpath={range .items[*]}{range .status.conditions[*]}{.type}: {.message}{"\n"}{end}{end}'
   echo
   kubectl -n fiapx get pods
   echo
