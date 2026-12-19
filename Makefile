@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 
-.PHONY: help keys up down clean ps logs scale load e2e config lint-contracts processor-test processor-lint
+.PHONY: help keys up update-frontend down clean ps logs scale load e2e config lint-contracts processor-test processor-lint
 
 help: ## Lista os comandos
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -18,6 +18,10 @@ keys: ## Gera a chave RS256 do JWT em infra/secrets (uma vez)
 up: keys ## Sobe a infraestrutura e os serviços (gera a chave do JWT se faltar)
 	$(COMPOSE) up -d --build --wait $(LONG_RUNNING)
 	$(COMPOSE) up --no-log-prefix $(INIT_JOBS)
+
+update-frontend: ## Baixa a última imagem publicada do frontend e recria o container
+	$(COMPOSE) pull frontend
+	$(COMPOSE) up -d --no-deps --wait frontend
 
 down: ## Derruba os containers (mantém os dados)
 	$(COMPOSE) down

@@ -4,8 +4,8 @@
 #   make down      derruba (mantém os dados)
 #   make clean     derruba e apaga os volumes
 #
-# Os serviços da aplicação (auth, video-api, processor, notification, frontend)
-# entram neste arquivo conforme forem implementados.
+# O frontend vem pronto do GHCR; o código fica em
+# https://github.com/arodri19/soat-fiap-hackathon-frontend
 
 name: fiapx
 
@@ -186,9 +186,10 @@ services:
       rabbitmq: { condition: service_healthy }
       minio-init: { condition: service_completed_successfully }   # buckets já criados
 
+  # Imagem publicada pelo repositório soat-fiap-hackathon-frontend. Para testar uma
+  # versão local: FRONTEND_IMAGE=minha-imagem:tag make up. Para atualizar: make update-frontend
   frontend:
-    build: ./frontend
-    image: fiapx-frontend:local
+    image: ${FRONTEND_IMAGE:-ghcr.io/arodri19/soat-fiap-hackathon-frontend:latest}
     environment:
       API_BASE_URL: /api                       # mesma origem via gateway (cookie de refresh funciona)
       GRAFANA_URL: http://localhost:3000

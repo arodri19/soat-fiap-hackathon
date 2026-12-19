@@ -37,7 +37,6 @@ jobs:
             video-api: services/video-api/**
             processor: services/processor/**
             notification: services/notification/**
-            frontend: frontend/**
       - name: Monta a matriz
         id: matrix
         env:
@@ -51,7 +50,6 @@ jobs:
               "video-api": "services/video-api",
               "processor": "services/processor",
               "notification": "services/notification",
-              "frontend": "frontend",
           }
           names = list(paths) if os.environ["ALL"] == "true" else json.loads(os.environ["CHANGES"])
           print("services=" + json.dumps([{"name": n, "path": paths[n]} for n in names]))

@@ -1,10 +1,10 @@
-# CI reutilizável para projetos Node (serviços NestJS e frontend Vue).
+# CI reutilizável para projetos Node (serviços NestJS).
 #
 # Convenção de scripts no package.json de cada projeto:
 #   lint       ESLint
-#   typecheck  tsc --noEmit (ou vue-tsc)
-#   test:cov   testes unitários com cobertura (o gate fica no coverageThreshold do Jest/Vitest)
-#   test:e2e   testes de integração/E2E (Testcontainers ou Playwright) — opcional
+#   typecheck  tsc --noEmit
+#   test:cov   testes unitários com cobertura (o gate fica no coverageThreshold do Jest)
+#   test:e2e   testes de integração/E2E (Testcontainers) — opcional
 #   build      build de produção
 name: _node-service
 
