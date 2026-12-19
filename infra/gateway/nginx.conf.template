@@ -5,10 +5,15 @@
 #   /api/videos*   -> video-api      (/videos*)
 #   /*             -> frontend
 #
-# Os upstreams são resolvidos em tempo de requisição (resolver do Docker), então o
-# gateway sobe mesmo antes dos serviços existirem; nesse caso responde 502.
+# Os upstreams são resolvidos em tempo de requisição, então o gateway sobe mesmo antes
+# dos serviços existirem; nesse caso responde 503.
+#
+# Template usado no Docker Compose e no Kubernetes. O entrypoint da imagem preenche:
+#   NGINX_LOCAL_RESOLVERS  DNS do ambiente, lido do /etc/resolv.conf do container
+#   SERVICE_DOMAIN         sufixo dos nomes: vazio no Compose, ".fiapx.svc.cluster.local" no K8s
+#                          (o resolver do nginx não usa os domínios de busca do resolv.conf)
 
-resolver 127.0.0.11 valid=10s ipv6=off;
+resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
 
 map $http_x_request_id $req_id {
     default $http_x_request_id;
@@ -39,9 +44,9 @@ server {
     proxy_set_header X-Request-Id      $req_id;
     add_header X-Request-Id $req_id always;
 
-    set $auth_upstream     auth:3001;
-    set $video_upstream    video-api:3002;
-    set $frontend_upstream frontend:8080;
+    set $auth_upstream     auth${SERVICE_DOMAIN}:3001;
+    set $video_upstream    video-api${SERVICE_DOMAIN}:3002;
+    set $frontend_upstream frontend${SERVICE_DOMAIN}:8080;
 
     location = /healthz {
         access_log off;

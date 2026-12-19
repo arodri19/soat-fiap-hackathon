@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification
+spec:
+  selector: { app: notification }
+  ports: [{ port: 3003 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
+spec:
+  selector: { matchLabels: { app: notification } }
+  template:
+    metadata: { labels: { app: notification } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000 }
+      containers:
+        - name: notification
+          image: ghcr.io/arodri19/fiapx-notification:latest
+          env:
+            - { name: NODE_ENV, value: production }
+            - { name: PORT, value: "3003" }
+            - name: RABBITMQ_URL
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: rabbitmq-url } }
+            - { name: REDIS_URL, value: "redis://redis:6379/1" }   # database 1: separado do rate limit do auth
+            - { name: SMTP_HOST, value: mailpit }
+            - { name: SMTP_PORT, value: "1025" }
+            - { name: APP_URL, value: "http://localhost:8080" }
+            - { name: LOG_LEVEL, value: info }
+          ports: [{ containerPort: 3003 }]
+          readinessProbe:
+            httpGet: { path: /health, port: 3003 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: { port: 3003 }
+            initialDelaySeconds: 30
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 384Mi }

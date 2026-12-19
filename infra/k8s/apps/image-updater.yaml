@@ -1,0 +1,48 @@
+# Image Updater: quando o CD publica uma imagem nova em :latest, atualiza a aplicação
+# "fiapx" com o digest novo, e o ArgoCD faz o rollout. Não escreve no git.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: image-updater
+  namespace: argocd
+  annotations: { argocd.argoproj.io/sync-wave: "0" }
+spec:
+  project: default
+  source:
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argocd-image-updater
+    targetRevision: 1.5.3
+    helm:
+      valuesObject:
+        extraArgs: [--interval, 1m]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [ServerSideApply=true]
+    retry:
+      limit: 10
+      backoff: { duration: 10s, factor: 2, maxDuration: 1m }
+---
+apiVersion: argocd-image-updater.argoproj.io/v1alpha1
+kind: ImageUpdater
+metadata:
+  name: fiapx
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  commonUpdateSettings:
+    updateStrategy: digest
+  writeBackConfig:
+    method: argocd
+  applicationRefs:
+    - namePattern: fiapx
+      images:
+        - { alias: auth, imageName: "ghcr.io/arodri19/fiapx-auth:latest" }
+        - { alias: video-api, imageName: "ghcr.io/arodri19/fiapx-video-api:latest" }
+        - { alias: processor, imageName: "ghcr.io/arodri19/fiapx-processor:latest" }
+        - { alias: notification, imageName: "ghcr.io/arodri19/fiapx-notification:latest" }
+        - { alias: frontend, imageName: "ghcr.io/arodri19/soat-fiap-hackathon-frontend:latest" }

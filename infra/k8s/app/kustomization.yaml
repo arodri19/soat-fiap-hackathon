@@ -1,0 +1,56 @@
+# FIAP X no Kubernetes: mesma composição do docker-compose.yml.
+# Quem aplica é o ArgoCD (infra/k8s/apps/fiapx.yaml). Ordem de subida (sync waves):
+#   0 bancos, fila, storage e observabilidade -> 1 criação dos buckets -> 2 aplicação
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: fiapx
+
+resources:
+  - ../../db
+  - ../../rabbitmq
+  - ../../minio
+  - ../../gateway
+  - ../../monitoring
+  - postgres.yaml
+  - redis.yaml
+  - rabbitmq.yaml
+  - minio.yaml
+  - mailpit.yaml
+  - monitoring.yaml
+  - auth.yaml
+  - video-api.yaml
+  - notification.yaml
+  - processor.yaml
+  - frontend.yaml
+  - gateway.yaml
+
+labels:
+  - pairs: { app.kubernetes.io/part-of: fiapx }
+
+# Credenciais só do ambiente local, as mesmas já públicas no docker-compose.yml.
+# A chave do JWT não fica no git: `make k8s-up` cria o Secret "jwt-private-key".
+secretGenerator:
+  - name: fiapx-credentials
+    options: { disableNameSuffixHash: true }   # nome fixo: o TriggerAuthentication do KEDA aponta para ele
+    literals:
+      - postgres-password=postgres
+      - auth-db-password=auth_pass
+      - auth-database-url=postgresql://auth_user:auth_pass@postgres:5432/auth_db?schema=public
+      - video-db-password=video_pass
+      - video-database-url=postgresql://video_user:video_pass@postgres:5432/video_db
+      - rabbitmq-url=amqp://fiapx:fiapx@rabbitmq:5672
+      - rabbitmq-management-url=http://fiapx:fiapx@rabbitmq.fiapx.svc.cluster.local:15672/
+      - s3-access-key=minioadmin
+      - s3-secret-key=minioadmin
+
+patches:
+  # Nenhum pod fala com a API do Kubernetes. Sem os service links, o K8s não injeta
+  # variáveis como REDIS_PORT=tcp://..., que poderiam ser confundidas com configuração.
+  - target: { kind: Deployment }
+    patch: &pod |
+      - { op: add, path: /spec/template/spec/automountServiceAccountToken, value: false }
+      - { op: add, path: /spec/template/spec/enableServiceLinks, value: false }
+  - target: { kind: StatefulSet }
+    patch: *pod
+  - target: { kind: Job }
+    patch: *pod

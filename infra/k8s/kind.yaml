@@ -1,0 +1,25 @@
+# Cluster local de um nó. As portas são as mesmas do Docker Compose, então os endereços,
+# o `make e2e` e o `make load` funcionam igual nos dois (um de cada vez).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: fiapx
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+    extraPortMappings:
+      - { listenAddress: 127.0.0.1, hostPort: 8080, containerPort: 30080 }    # aplicação (gateway)
+      - { listenAddress: 127.0.0.1, hostPort: 8081, containerPort: 30081 }    # ArgoCD
+      - { listenAddress: 127.0.0.1, hostPort: 3000, containerPort: 30030 }    # Grafana
+      - { listenAddress: 127.0.0.1, hostPort: 9090, containerPort: 30090 }    # Prometheus
+      - { listenAddress: 127.0.0.1, hostPort: 9000, containerPort: 30900 }    # MinIO (API S3)
+      - { listenAddress: 127.0.0.1, hostPort: 9001, containerPort: 30901 }    # MinIO (console)
+      - { listenAddress: 127.0.0.1, hostPort: 8025, containerPort: 30825 }    # Mailpit
+      - { listenAddress: 127.0.0.1, hostPort: 15672, containerPort: 31672 }   # RabbitMQ (painel)
+kubeadmConfigPatches:
+  - |
+    kind: ClusterConfiguration
+    controllerManager:
+      extraArgs:
+        # O padrão é 15 s; com 5 s dá para ver o worker escalar durante uma rajada curta
+        - name: horizontal-pod-autoscaler-sync-period
+          value: 5s
