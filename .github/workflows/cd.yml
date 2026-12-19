@@ -1,7 +1,7 @@
 # CD: publica no GHCR a imagem de cada serviço alterado.
 #   merge em homologacao -> ghcr.io/<owner>/fiapx-<servico>:<sha> e :homolog
 #   merge em main        -> ghcr.io/<owner>/fiapx-<servico>:<sha> e :latest
-# O deploy (Kubernetes) entra na Fase 6.
+# O deploy é local e manual, com Docker Compose: passo a passo na seção "Como rodar" do README.
 name: CD
 
 on:
