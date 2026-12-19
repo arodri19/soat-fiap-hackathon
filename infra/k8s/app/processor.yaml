@@ -60,7 +60,7 @@ spec:
   secretTargetRef:
     - { parameter: host, name: fiapx-credentials, key: rabbitmq-management-url }
 ---
-# Uma réplica para cada 5 vídeos na fila, de 1 a 5 réplicas
+# Uma réplica para cada 5 vídeos na fila, de 1 a 6 réplicas
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
@@ -69,7 +69,7 @@ metadata:
 spec:
   scaleTargetRef: { name: processor }
   minReplicaCount: 1
-  maxReplicaCount: 5
+  maxReplicaCount: 6
   pollingInterval: 5
   advanced:
     horizontalPodAutoscalerConfig:
