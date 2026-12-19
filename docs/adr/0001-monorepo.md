@@ -1,6 +1,6 @@
 # 0001 — Monorepo com serviços independentes
 
-- **Status:** aceita (2026-11-21)
+- **Status:** aceita (2026-11-21); alterada em parte pela [0009](0009-frontend-em-repositorio-proprio.md), que separou o frontend
 
 ## Contexto
 O sistema tem cinco componentes implantáveis: auth, video-api, processor, notification e frontend. Microsserviços costumam viver em repositórios separados, mas o projeto tem **uma pessoa** desenvolvendo e um prazo curto. Seis repositórios significariam seis pipelines, seis conjuntos de secrets, seis regras de proteção de branch e PRs coordenados a cada mudança de contrato.

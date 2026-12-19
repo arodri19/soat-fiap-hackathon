@@ -26,7 +26,6 @@ jobs:
       video-api: ${{ steps.filter.outputs.video-api }}
       processor: ${{ steps.filter.outputs.processor }}
       notification: ${{ steps.filter.outputs.notification }}
-      frontend: ${{ steps.filter.outputs.frontend }}
       infra: ${{ steps.filter.outputs.infra }}
     steps:
       - uses: actions/checkout@v4
@@ -54,10 +53,6 @@ jobs:
               - services/notification/**
               - *shared
               - contracts/asyncapi.yaml
-            frontend:
-              - frontend/**
-              - *shared
-              - contracts/openapi/**
             infra:
               - infra/**
               - tests/**
@@ -89,13 +84,6 @@ jobs:
     if: needs.changes.outputs.processor == 'true'
     uses: ./.github/workflows/_go-service.yml
     with: { name: processor, path: services/processor }
-
-  frontend:
-    needs: changes
-    if: needs.changes.outputs.frontend == 'true'
-    uses: ./.github/workflows/_node-service.yml
-    # testes de interface contra a stack completa ficam no E2E do sistema (Fase 6)
-    with: { name: frontend, path: frontend, run-e2e: false }
 
   infra:
     name: Infra e contratos
@@ -139,13 +127,13 @@ jobs:
 
   system-e2e:
     name: E2E do sistema
-    needs: [changes, auth, video-api, notification, processor, frontend, infra]
+    needs: [changes, auth, video-api, notification, processor, infra]
     # Roda quando algo da aplicação mudou e os jobs de cada serviço passaram (ou foram pulados)
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && (
         needs.changes.outputs.auth == 'true' || needs.changes.outputs.video-api == 'true' ||
         needs.changes.outputs.processor == 'true' || needs.changes.outputs.notification == 'true' ||
-        needs.changes.outputs.frontend == 'true' || needs.changes.outputs.infra == 'true')
+        needs.changes.outputs.infra == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -175,7 +163,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, auth, video-api, notification, processor, frontend, infra, system-e2e]
+    needs: [changes, auth, video-api, notification, processor, infra, system-e2e]
     runs-on: ubuntu-latest
     steps:
       - name: Consolida resultado
