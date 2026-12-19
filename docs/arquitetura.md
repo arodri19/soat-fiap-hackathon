@@ -35,7 +35,7 @@ O [projeto base](../legacy/main.go) era um monólito Go/Gin em um único arquivo
 | Testes que garantam a qualidade | Unitários, integração com Testcontainers, E2E do sistema, carga (k6) | §10 |
 | CI/CD | GitHub Actions: CI por serviço + E2E do sistema; CD publica imagens no GHCR | §10 |
 
-**Stack** (a recomendada pelo PDF, em todos os itens): Docker + Docker Compose, RabbitMQ, PostgreSQL + Redis, Prometheus + Grafana, GitHub Actions.
+**Stack** (a recomendada pelo PDF, em todos os itens): Docker + Docker Compose (e Kubernetes, opcional), RabbitMQ, PostgreSQL + Redis, Prometheus + Grafana, GitHub Actions.
 
 ---
 
@@ -337,7 +337,7 @@ erDiagram
 ## 7. Escalabilidade e resiliência
 
 - **Ingestão e processamento desacoplados:** a API responde `202` em milissegundos. Um pico de uploads vira fila, e a fila é drenada no ritmo dos workers.
-- **Escala horizontal:** todos os serviços são sem estado. O worker escala com `make scale n=N` (num cluster, seria HPA/KEDA pelo tamanho da fila). Cada réplica processa `WORKER_CONCURRENCY` vídeos ao mesmo tempo.
+- **Escala horizontal:** todos os serviços são sem estado. O worker escala com `make scale n=N` no Docker Compose. No Kubernetes, o KEDA faz isso sozinho: uma réplica para cada 5 vídeos na fila, de 1 a 6. Cada réplica processa `WORKER_CONCURRENCY` vídeos ao mesmo tempo.
 - **Upload em streaming:** o vídeo vai do request direto para o S3 em partes de 8 MB, sem passar por memória nem disco. O limite de tamanho é verificado enquanto os bytes chegam.
 
 | Falha | Comportamento |
@@ -350,7 +350,7 @@ erDiagram
 | SMTP fora | Mensagem volta para a fila; e-mail sai quando o SMTP voltar |
 | Deploy do worker | Graceful shutdown: termina o vídeo em andamento |
 
-**Medido** ([teste de carga](../tests/load/upload-burst.js)): 200 uploads simultâneos (40 usuários virtuais, 3 workers) → 100% aceitos, p95 de 193 ms no upload, fila drenada em cerca de 10 s, **200 concluídos e 0 perdidos**.
+**Medido** ([teste de carga](../tests/load/upload-burst.js)): 200 uploads simultâneos (40 usuários virtuais, 3 workers) → 100% aceitos, p95 de 193 ms no upload, fila drenada em cerca de 10 s, **200 concluídos e 0 perdidos**. No Kubernetes, 500 uploads (40 usuários virtuais) levaram o worker de 1 a 6 réplicas: **500 concluídos e 0 perdidos**, p95 de 164 ms no upload.
 
 ---
 
@@ -373,7 +373,7 @@ erDiagram
 
 ## 9. Observabilidade
 
-- **Métricas:** todos os serviços expõem `/metrics` (Prometheus). As réplicas do worker são descobertas pelo DNS do compose, e o RabbitMQ expõe métricas por fila.
+- **Métricas:** todos os serviços expõem `/metrics` (Prometheus). As réplicas do worker são descobertas por DNS, e o RabbitMQ expõe métricas por fila.
 - **Dashboard** "FIAP X — Visão geral" no Grafana ([JSON provisionado](../infra/monitoring/grafana/dashboards/fiapx-overview.json)):
   - recebidos × concluídos × falhas e vazão;
   - fila do worker, outbox e DLQs;
@@ -408,8 +408,9 @@ flowchart LR
 ```
 
 - **Por serviço:** lint, typecheck, testes unitários e de integração, gate de cobertura, auditoria de dependências e build da imagem. Só roda o que mudou (*path filters*) e usa workflows reutilizáveis.
-- **Infra:** `docker compose config`, `nginx -t`, `promtool`, `shellcheck` e validação dos contratos OpenAPI/AsyncAPI.
+- **Infra:** `docker compose config`, `nginx -t`, `promtool`, `shellcheck`, `kubeconform` nos manifests do Kubernetes e validação dos contratos OpenAPI/AsyncAPI. Se `infra/k8s` muda, outro job cria um cluster do zero, deixa o ArgoCD aplicar o commit e roda o mesmo E2E.
 - **Frontend:** tem repositório, CI e CD próprios, com as mesmas regras. O CI dele também sobe esta stack com a imagem do commit, e o compose daqui usa a imagem publicada ([ADR 0009](adr/0009-frontend-em-repositorio-proprio.md)).
+- **Deploy:** local, de dois jeitos. Com Docker Compose é manual (`make up`). No Kubernetes, o ArgoCD aplica o que está na `main` e acompanha as imagens novas do GHCR ([ADR 0010](adr/0010-kubernetes-local-com-argocd-e-keda.md), [passo a passo](../README.md#kubernetes-com-argocd-opcional)).
 - **Branches:** `main` ⇒ `homologacao` ⇒ `feat/*`. `main` e `homologacao` são protegidas: exigem PR e o check `ci-ok`, e não aceitam push direto nem force push.
 
 ---
@@ -427,12 +428,13 @@ flowchart LR
 | [0007](adr/0007-jwt-rs256-e-refresh-em-cookie.md) | JWT RS256 + refresh token rotativo em cookie HttpOnly |
 | [0008](adr/0008-sql-puro-em-vez-de-orm.md) | `pg` + SQL puro em vez de Prisma |
 | [0009](adr/0009-frontend-em-repositorio-proprio.md) | Frontend em repositório próprio |
+| [0010](adr/0010-kubernetes-local-com-argocd-e-keda.md) | Kubernetes local com ArgoCD e KEDA |
 
 ---
 
 ## 12. Limitações e próximos passos
 
-- **Kubernetes:** o PDF aceita Docker Compose, que é o que está em uso. O próximo passo seria publicar manifests com HPA para as APIs e KEDA para escalar o worker pelo tamanho da fila (`processor.video-requested`).
+- **Kubernetes:** o cluster é local, com um nó e uma réplica de cada banco, fila e storage. Em produção, esses componentes seriam gerenciados ou replicados, as APIs teriam HPA e os segredos viriam de um cofre.
 - **E-mail de falha tardia:** o notification confia no `video.failed`. Se uma falha chegar atrasada para um vídeo já `DONE` (raro: exige reentrega depois de sucesso), o e-mail sai mesmo assim. Evolução: a video-api publicar um evento só quando *aceita* a transição para `FAILED`.
 - **MinIO:** a imagem pública do MinIO deixou de ser publicada em 2025. O projeto usa a última versão completa (Bitnami, congelada) só no ambiente local. Como o código usa a API S3 padrão, produção usaria AWS S3, R2 ou SeaweedFS, mudando só a configuração.
 - **Atualização em tempo real:** hoje é polling a cada 3 s, só enquanto há vídeo ativo. Evolução: SSE ou WebSocket na video-api.

@@ -9,7 +9,7 @@ Esta versão reescreve o [projeto base](legacy/) com arquitetura de microsservi�
 | Documento | Conteúdo |
 |---|---|
 | [docs/arquitetura.md](docs/arquitetura.md) | Requisitos × solução, diagramas C4, fluxos (login, upload, falha), mensageria, dados, escalabilidade, segurança, observabilidade, CI/CD |
-| [docs/adr](docs/adr) | Decisões de arquitetura (monorepo, Go × NestJS, banco por serviço, outbox, RabbitMQ, S3, JWT, SQL puro, frontend separado) |
+| [docs/adr](docs/adr) | Decisões de arquitetura (monorepo, Go × NestJS, banco por serviço, outbox, RabbitMQ, S3, JWT, SQL puro, frontend separado, Kubernetes com ArgoCD) |
 | [contracts](contracts) | Contratos HTTP (OpenAPI) e de mensagens (AsyncAPI) |
 
 ### Entregáveis do hackathon
@@ -74,7 +74,7 @@ legacy/          projeto base original, mantido como referência
 
 ## Como rodar
 
-O deploy é local, com Docker Compose. Não precisa de conta em nuvem nem de login em registry. Testado em Linux.
+O deploy é local, com Docker Compose. Não precisa de conta em nuvem nem de login em registry. Testado em Linux. Há também a opção de rodar em [Kubernetes com ArgoCD](#kubernetes-com-argocd-opcional).
 
 ### 1. Pré-requisitos
 
@@ -143,6 +143,65 @@ make help               # todos os comandos
 | Serviço `unhealthy` | `make logs s=<serviço>` mostra a causa |
 | Voltar ao estado inicial | `make clean && make up` |
 
+## Kubernetes com ArgoCD (opcional)
+
+O mesmo sistema em um cluster Kubernetes local, com deploy automatizado e o worker escalando sozinho:
+
+- **[Kind](https://kind.sigs.k8s.io):** cria o cluster dentro do Docker.
+- **[ArgoCD](https://argo-cd.readthedocs.io):** aplica o que está em [infra/k8s](infra/k8s) na `main`. Quando o CD publica uma imagem nova, ele também faz o rollout.
+- **[KEDA](https://keda.sh):** aumenta e diminui as réplicas do worker conforme a fila do RabbitMQ.
+
+```mermaid
+flowchart LR
+    PR[PR mergeado<br/>na main] --> CD[CD publica<br/>imagem no GHCR]
+    PR --> GIT[(manifests<br/>infra/k8s)]
+    subgraph Kind
+      IU[Image Updater] -->|digest novo| ARGO[ArgoCD]
+      ARGO -->|sync| APP[FIAP X]
+      KEDA -->|réplicas| W[worker × 1 a 6]
+    end
+    CD -.->|consulta a cada 1 min| IU
+    GIT -.->|consulta a cada 1 min| ARGO
+    APP --- W
+```
+
+### Subir
+
+Pré-requisitos: Linux amd64, **Docker**, **git**, **make**, **openssl** e **curl**. O `kind` e o `kubectl` são baixados para `.tools/`, sem instalar nada no sistema nem alterar o `~/.kube/config`.
+
+```bash
+make down      # se o Docker Compose estiver no ar: as portas são as mesmas
+make k8s-up    # cluster + ArgoCD + KEDA + aplicação; termina mostrando a senha do ArgoCD
+make e2e       # os mesmos 7 cenários, agora no Kubernetes
+```
+
+A primeira vez levou cerca de 4 minutos no teste, quase tudo em download de imagens. A aplicação e os painéis ficam nos [mesmos endereços](#endereços) do Compose, e o **ArgoCD em http://localhost:8081** (usuário `admin`, senha em `make k8s-password`). PostgreSQL e Redis não ficam expostos. Os dados do Compose e os do cluster são separados.
+
+### Ver funcionando
+
+| O quê | Como |
+|---|---|
+| Worker escalando | `make k8s-watch` em um terminal e `make load VIDEOS=500 VUS=40` em outro: as réplicas vão de 1 a 6 e voltam a 1 |
+| Autocorreção | `export KUBECONFIG=$PWD/.tools/kubeconfig PATH=$PWD/.tools/bin:$PATH` e depois `kubectl -n fiapx delete deploy gateway`: o ArgoCD recria em segundos |
+| Deploy pelo git | Um merge na `main` que altere `infra/k8s` aparece no ArgoCD em 1 a 2 minutos |
+| Situação geral | `make k8s-status` |
+
+Para testar os manifests de uma branch já enviada ao GitHub: `K8S_REVISION=feat/minha-branch make k8s-up`.
+
+### Desligar
+
+```bash
+make k8s-down   # apaga o cluster e os dados dele
+```
+
+### Se algo falhar
+
+| Sintoma | O que fazer |
+|---|---|
+| `o Docker Compose está no ar` | `make down` e tente de novo |
+| `tempo esgotado esperando` | Em conexão lenta, rode `make k8s-up` de novo: ele continua de onde parou. Se persistir, `make k8s-status` mostra o motivo |
+| `too many open files` nos logs dos pods | `sudo sysctl fs.inotify.max_user_instances=512` |
+
 ## Observabilidade e testes do sistema
 
 - **Dashboard no Grafana**, provisionado automaticamente ([fiapx-overview.json](infra/monitoring/grafana/dashboards/fiapx-overview.json)). Mostra:
@@ -150,7 +209,7 @@ make help               # todos os comandos
   - fila do worker (aguardando, em processamento, em retry), outbox pendente e DLQs;
   - workers ativos, vídeos em processamento por réplica e tempo de processamento (p50/p95);
   - latência p95 e erros 5xx por serviço, logins e e-mails enviados.
-- **Métricas:** todos os serviços expõem `/metrics`. As réplicas do worker são descobertas pelo DNS do compose, e o RabbitMQ expõe métricas por fila.
+- **Métricas:** todos os serviços expõem `/metrics`. As réplicas do worker são descobertas por DNS, e o RabbitMQ expõe métricas por fila.
 - **E2E do sistema** ([tests/e2e](tests/e2e/system.test.mjs)): testa a stack real pela porta da frente.
   - Autenticação: rotas protegidas, `/me`, refresh por cookie e logout.
   - Upload de um vídeo real, que fica `DONE` e gera um zip com 5 frames.
@@ -173,7 +232,7 @@ Para validar: `make lint-contracts`.
 `main` ⇒ `homologacao` ⇒ `feat/*`. Toda branch nasce de `homologacao` e volta para ela por PR; `homologacao` vai para `main` por PR. Não há push direto em `main` nem em `homologacao`.
 
 - **CI:** roda lint, testes, cobertura e build apenas dos serviços alterados. O check `ci-ok` consolida o resultado e é obrigatório para o merge.
-- **CD:** a cada merge, builda e publica no GHCR as imagens alteradas, com a tag `:homolog` ou `:latest` conforme a branch. O deploy é manual e local, descrito em [Como rodar](#como-rodar).
+- **CD:** a cada merge, builda e publica no GHCR as imagens alteradas, com a tag `:homolog` ou `:latest` conforme a branch. O deploy é local: manual com [Docker Compose](#como-rodar) ou automatizado com [ArgoCD](#kubernetes-com-argocd-opcional).
 
 Imagens públicas (não precisam de login):
 
