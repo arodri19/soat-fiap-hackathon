@@ -13,3 +13,4 @@ Registro das decisões de arquitetura: o contexto, a escolha, as alternativas e 
 | [0007](0007-jwt-rs256-e-refresh-em-cookie.md) | JWT RS256 + refresh token rotativo em cookie | Aceita |
 | [0008](0008-sql-puro-em-vez-de-orm.md) | `pg` + SQL puro em vez de Prisma | Aceita |
 | [0009](0009-frontend-em-repositorio-proprio.md) | Frontend em repositório próprio | Aceita |
+| [0010](0010-kubernetes-local-com-argocd-e-keda.md) | Kubernetes local com ArgoCD e KEDA | Aceita |

@@ -1,7 +1,9 @@
 # CD: publica no GHCR a imagem de cada serviço alterado.
 #   merge em homologacao -> ghcr.io/<owner>/fiapx-<servico>:<sha> e :homolog
 #   merge em main        -> ghcr.io/<owner>/fiapx-<servico>:<sha> e :latest
-# O deploy é local e manual, com Docker Compose: passo a passo na seção "Como rodar" do README.
+# O deploy é local, com o passo a passo no README:
+#   Docker Compose (seção "Como rodar"): manual
+#   Kubernetes (seção "Kubernetes com ArgoCD"): o ArgoCD detecta a imagem nova em :latest e atualiza
 name: CD
 
 on:

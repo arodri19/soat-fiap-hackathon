@@ -1,0 +1,52 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: video-api
+spec:
+  selector: { app: video-api }
+  ports: [{ port: 3002 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: video-api
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
+spec:
+  selector: { matchLabels: { app: video-api } }
+  template:
+    metadata: { labels: { app: video-api } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000 }
+      containers:
+        - name: video-api
+          image: ghcr.io/arodri19/fiapx-video-api:latest
+          env:
+            - { name: NODE_ENV, value: production }
+            - { name: PORT, value: "3002" }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: video-database-url } }
+            - name: RABBITMQ_URL
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: rabbitmq-url } }
+            - { name: S3_ENDPOINT, value: "http://minio:9000" }
+            - { name: S3_PUBLIC_ENDPOINT, value: "http://localhost:9000" }   # URLs abertas pelo navegador
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: s3-secret-key } }
+            - { name: S3_BUCKET_RAW, value: raw-videos }
+            - { name: S3_BUCKET_ZIP, value: frame-zips }
+            - { name: JWKS_URL, value: "http://auth:3001/.well-known/jwks.json" }
+            - { name: MAX_UPLOAD_MB, value: "500" }
+            - { name: LOG_LEVEL, value: info }
+          ports: [{ containerPort: 3002 }]
+          readinessProbe:
+            httpGet: { path: /health, port: 3002 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: { port: 3002 }
+            initialDelaySeconds: 30
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 768Mi }

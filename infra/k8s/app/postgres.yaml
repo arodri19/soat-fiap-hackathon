@@ -1,0 +1,55 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+spec:
+  serviceName: postgres
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          env:
+            - { name: POSTGRES_USER, value: postgres }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: postgres-password } }
+            - { name: AUTH_DB_NAME, value: auth_db }
+            - { name: AUTH_DB_USER, value: auth_user }
+            - name: AUTH_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: auth-db-password } }
+            - { name: VIDEO_DB_NAME, value: video_db }
+            - { name: VIDEO_DB_USER, value: video_user }
+            - name: VIDEO_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: video-db-password } }
+          ports: [{ containerPort: 5432 }]
+          readinessProbe:
+            # via TCP: durante a inicialização o Postgres só escuta no socket local
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }
+            periodSeconds: 5
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d }
+      volumes:
+        - name: init
+          configMap: { name: postgres-init }
+  volumeClaimTemplates:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 1Gi } }
