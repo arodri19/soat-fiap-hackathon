@@ -74,19 +74,53 @@ legacy/          projeto base original, mantido como referência
 
 ## Como rodar
 
-Pré-requisitos: Docker com Compose v2 e `make`.
+O deploy é local, com Docker Compose. Não precisa de conta em nuvem nem de login em registry. Testado em Linux.
+
+### 1. Pré-requisitos
+
+- **Docker** com **Compose v2** (`docker compose version`), **git**, **make** e **openssl**
+- **Node 22**, só para rodar o teste E2E (`make e2e`)
+- **Portas livres:** 8080 (aplicação), 3000, 3001, 3002, 1025, 5432, 5672, 6379, 8025, 9000, 9001, 9090, 15672 e 15692
+
+### 2. Subir
 
 ```bash
-cp .env.example .env    # opcional: os valores padrão já funcionam
-make up                 # gera a chave do JWT, builda os serviços, baixa a imagem do front e sobe tudo
-make update-frontend    # baixa a versão mais recente do frontend
-make ps                 # status
+git clone https://github.com/arodri19/soat-fiap-hackathon.git
+cd soat-fiap-hackathon
+make up
+```
+
+O `make up` faz tudo: gera a chave do JWT, builda os serviços, baixa a imagem publicada do [frontend](https://github.com/arodri19/soat-fiap-hackathon-frontend), cria databases, filas e buckets e espera os serviços ficarem saudáveis. A primeira vez demora mais, por causa do download das imagens.
+
+### 3. Conferir
+
+```bash
+make ps     # os serviços com health check aparecem como "healthy"
+make e2e    # 7 cenários do sistema completo; o resumo termina com "fail 0"
+```
+
+Para conferir pela tela, abra **http://localhost:8080** e crie uma conta:
+1. Envie `tests/fixtures/sample-5s.mp4`. Ele passa para "Concluído", com 5 frames, e libera o botão "Baixar zip".
+2. Envie um arquivo de texto renomeado para `.mp4`. Ele passa para "Erro", e o e-mail aparece em http://localhost:8025.
+
+### 4. Desligar
+
+```bash
+make down   # mantém os dados
+make clean  # apaga também os volumes
+```
+
+### Outros comandos
+
+```bash
 make scale n=3          # 3 réplicas do worker processando em paralelo
-make e2e                # teste E2E do sistema completo (stack no ar)
 make load VIDEOS=200    # rajada de uploads simultâneos: confere que nenhum se perde
-make down               # derruba (mantém os dados); make clean apaga os volumes
+make update-frontend    # baixa a versão mais recente do frontend
+make logs s=processor   # logs de um serviço
 make help               # todos os comandos
 ```
+
+### Endereços
 
 | Componente | URL local | Acesso |
 |---|---|---|
@@ -100,6 +134,14 @@ make help               # todos os comandos
 | Redis | `localhost:6379` | — |
 
 > As credenciais acima valem apenas para o ambiente local.
+
+### Se algo falhar
+
+| Sintoma | O que fazer |
+|---|---|
+| `port is already allocated` | Outro programa usa a porta. As do PostgreSQL e da aplicação mudam no `.env` (`cp .env.example .env`, depois `POSTGRES_PORT` ou `GATEWAY_PORT`). Nas demais, encerre o outro programa |
+| Serviço `unhealthy` | `make logs s=<serviço>` mostra a causa |
+| Voltar ao estado inicial | `make clean && make up` |
 
 ## Observabilidade e testes do sistema
 
@@ -131,4 +173,14 @@ Para validar: `make lint-contracts`.
 `main` ⇒ `homologacao` ⇒ `feat/*`. Toda branch nasce de `homologacao` e volta para ela por PR; `homologacao` vai para `main` por PR. Não há push direto em `main` nem em `homologacao`.
 
 - **CI:** roda lint, testes, cobertura e build apenas dos serviços alterados. O check `ci-ok` consolida o resultado e é obrigatório para o merge.
-- **CD:** a cada merge, publica as imagens alteradas em `ghcr.io/<owner>/fiapx-<serviço>`, com a tag `:homolog` ou `:latest` conforme a branch.
+- **CD:** a cada merge, builda e publica no GHCR as imagens alteradas, com a tag `:homolog` ou `:latest` conforme a branch. O deploy é manual e local, descrito em [Como rodar](#como-rodar).
+
+Imagens públicas (não precisam de login):
+
+| Imagem | Repositório |
+|---|---|
+| `ghcr.io/arodri19/fiapx-auth` | este |
+| `ghcr.io/arodri19/fiapx-video-api` | este |
+| `ghcr.io/arodri19/fiapx-processor` | este |
+| `ghcr.io/arodri19/fiapx-notification` | este |
+| `ghcr.io/arodri19/soat-fiap-hackathon-frontend` | [soat-fiap-hackathon-frontend](https://github.com/arodri19/soat-fiap-hackathon-frontend) |
