@@ -1,0 +1,81 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+spec:
+  type: NodePort   # o navegador baixa o zip direto do storage, por URL pré-assinada
+  selector: { app: minio }
+  ports:
+    - { name: s3, port: 9000, nodePort: 30900 }
+    - { name: console, port: 9001, nodePort: 30901 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: minio
+spec:
+  serviceName: minio
+  selector: { matchLabels: { app: minio } }
+  template:
+    metadata: { labels: { app: minio } }
+    spec:
+      securityContext: { fsGroup: 1001 }
+      containers:
+        - name: minio
+          image: bitnamilegacy/minio:2025.4.22
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: s3-access-key } }
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: s3-secret-key } }
+            - { name: MINIO_PROMETHEUS_AUTH_TYPE, value: public }
+            - { name: MINIO_SKIP_CLIENT, value: "yes" }
+          ports:
+            - { containerPort: 9000 }
+            - { containerPort: 9001 }
+          readinessProbe:
+            httpGet: { path: /minio/health/live, port: 9000 }
+            periodSeconds: 5
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /bitnami/minio/data }
+  volumeClaimTemplates:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 5Gi } }
+---
+# Cria os buckets a cada sync, antes da aplicação (o script é idempotente)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-init
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: create-buckets
+          image: bitnamilegacy/minio:2025.4.22
+          command: [/bin/sh, /scripts/create-buckets.sh]
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: s3-access-key } }
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: s3-secret-key } }
+            - { name: MC_CONFIG_DIR, value: /tmp/.mc }
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts }
+      volumes:
+        - name: scripts
+          configMap: { name: minio-init }

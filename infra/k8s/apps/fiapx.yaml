@@ -1,0 +1,22 @@
+# A FIAP X: manifests de infra/k8s/app
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fiapx
+  namespace: argocd
+  annotations: { argocd.argoproj.io/sync-wave: "1" }
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/arodri19/soat-fiap-hackathon.git
+    path: infra/k8s/app
+    targetRevision: main
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: fiapx
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]
+    retry:
+      limit: 10
+      backoff: { duration: 10s, factor: 2, maxDuration: 1m }

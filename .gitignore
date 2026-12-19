@@ -55,5 +55,8 @@ legacy/uploads/
 legacy/outputs/
 legacy/temp/
 
+# kind, kubectl e kubeconfig do cluster local (make k8s-up)
+.tools/
+
 # Chaves e segredos locais (make keys)
 infra/secrets/

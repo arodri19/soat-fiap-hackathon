@@ -1,0 +1,88 @@
+# Headless: o DNS devolve o IP de cada réplica, e o Prometheus descobre todas
+apiVersion: v1
+kind: Service
+metadata:
+  name: processor
+spec:
+  clusterIP: None
+  selector: { app: processor }
+  ports: [{ port: 9101 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: processor
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
+spec:
+  # Sem "replicas": quem controla é o KEDA (abaixo)
+  selector: { matchLabels: { app: processor } }
+  template:
+    metadata: { labels: { app: processor } }
+    spec:
+      terminationGracePeriodSeconds: 120   # termina o vídeo em andamento antes de parar
+      securityContext: { runAsNonRoot: true, runAsUser: 10001 }
+      containers:
+        - name: processor
+          image: ghcr.io/arodri19/fiapx-processor:latest
+          env:
+            - name: RABBITMQ_URL
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: rabbitmq-url } }
+            - { name: S3_ENDPOINT, value: "http://minio:9000" }
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: fiapx-credentials, key: s3-secret-key } }
+            - { name: S3_BUCKET_RAW, value: raw-videos }
+            - { name: S3_BUCKET_ZIP, value: frame-zips }
+            - { name: WORKER_CONCURRENCY, value: "2" }   # vídeos em paralelo por réplica
+            - { name: MAX_ATTEMPTS, value: "3" }
+            - { name: JOB_TIMEOUT, value: 10m }
+            - { name: LOG_LEVEL, value: info }
+          ports: [{ containerPort: 9101 }]
+          readinessProbe:
+            httpGet: { path: /health, port: 9101 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: { port: 9101 }
+            initialDelaySeconds: 10
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          resources:
+            requests: { cpu: 250m, memory: 128Mi }
+            limits: { cpu: "1", memory: 1Gi }
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: rabbitmq
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
+spec:
+  secretTargetRef:
+    - { parameter: host, name: fiapx-credentials, key: rabbitmq-management-url }
+---
+# Uma réplica para cada 5 vídeos na fila, de 1 a 6 réplicas
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: processor
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
+spec:
+  scaleTargetRef: { name: processor }
+  minReplicaCount: 1
+  maxReplicaCount: 6
+  pollingInterval: 5
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+        scaleDown:
+          stabilizationWindowSeconds: 30
+  triggers:
+    - type: rabbitmq
+      authenticationRef: { name: rabbitmq }
+      metadata:
+        protocol: http   # pela API de administração, que conta também os vídeos em processamento
+        queueName: processor.video-requested
+        mode: QueueLength
+        value: "5"

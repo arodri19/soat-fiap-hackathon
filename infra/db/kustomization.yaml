@@ -1,0 +1,6 @@
+# Reaproveita no Kubernetes o mesmo script montado pelo docker-compose.yml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: postgres-init
+    files: [init/01-create-databases.sh]

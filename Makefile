@@ -1,7 +1,8 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 
-.PHONY: help keys up update-frontend down clean ps logs scale load e2e config lint-contracts processor-test processor-lint
+.PHONY: help keys up update-frontend down clean ps logs scale load e2e config lint-contracts processor-test processor-lint \
+	k8s-up k8s-status k8s-watch k8s-password k8s-down k8s-validate
 
 help: ## Lista os comandos
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -52,6 +53,30 @@ config: ## Valida o docker-compose.yml
 lint-contracts: ## Valida os contratos OpenAPI e AsyncAPI
 	npx --yes @redocly/cli@1.25.11 lint --config contracts/redocly.yaml contracts/openapi/auth.yaml contracts/openapi/videos.yaml
 	npx --yes @asyncapi/cli@2.7.1 validate contracts/asyncapi.yaml
+
+# ---------------------------------------------------------------- Kubernetes local (opcional): Kind + ArgoCD + KEDA
+k8s-up: keys ## Sobe tudo no Kubernetes local, com deploy pelo ArgoCD (antes: make down)
+	infra/k8s/cluster.sh up
+
+k8s-status: ## Aplicações do ArgoCD, pods e escala do worker
+	infra/k8s/cluster.sh status
+
+k8s-watch: ## Acompanha o KEDA escalando o worker (Ctrl+C para sair)
+	infra/k8s/cluster.sh watch
+
+k8s-password: ## Senha do usuário admin do ArgoCD
+	infra/k8s/cluster.sh password
+
+k8s-down: ## Apaga o cluster Kubernetes local e os dados dele
+	infra/k8s/cluster.sh down
+
+k8s-validate: ## Valida os manifests com os schemas do Kubernetes, ArgoCD e KEDA
+	for dir in app apps argocd; do \
+		echo "== $$dir" && kubectl kustomize infra/k8s/$$dir | docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 \
+			-strict -summary -kubernetes-version 1.36.4 -skip CustomResourceDefinition -schema-location default \
+			-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/3b743852b824013b4c6f16fbe7668882adb3e9af/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+			- || exit 1; \
+	done
 
 # ---------------------------------------------------------------- processor (Go via Docker: não precisa de Go instalado)
 GO_DEV_IMAGE := fiapx-processor-dev

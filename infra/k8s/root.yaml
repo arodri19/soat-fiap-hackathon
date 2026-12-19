@@ -1,0 +1,40 @@
+# Aplicação raiz (app of apps): única que o `make k8s-up` aplica. O ArgoCD cria as demais
+# a partir de infra/k8s/apps e mantém tudo igual ao git.
+# `K8S_REVISION=<branch ou commit> make k8s-up` troca os dois "targetRevision".
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/arodri19/soat-fiap-hackathon.git
+    path: infra/k8s/apps
+    targetRevision: main
+    kustomize:
+      patches:
+        - target: { kind: Application, name: fiapx }
+          patch: |
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata:
+              name: fiapx
+            spec:
+              source:
+                targetRevision: main
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  # O Image Updater grava aqui o digest das imagens; a raiz não deve desfazer
+  ignoreDifferences:
+    - group: argoproj.io
+      kind: Application
+      name: fiapx
+      jsonPointers: [/spec/source/kustomize]
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [RespectIgnoreDifferences=true]
+    retry:
+      limit: 10
+      backoff: { duration: 10s, factor: 2, maxDuration: 1m }
